@@ -1,0 +1,105 @@
+
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const UserSchema = new mongoose.Schema({
+  firstName: { type: String, required: true },
+  lastName: { type: String, required: true },
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  phoneNumber: { type: String, required: true },
+  dateOfBirth: { type: Date, required: true },
+  address: { type: String, required: true }
+});
+
+// Hash password before saving
+UserSchema.pre('save', async function(next) {
+  if (!this.isModified('password')) return next();
+  this.password = await bcrypt.hash(this.password, 10);
+  next();
+});
+
+// Password check method
+UserSchema.methods.matchPassword = function(password) {
+  return bcrypt.compare(password, this.password);
+};
+
+module.exports = mongoose.model('User', UserSchema);
+
+const express = require('express');
+const router = express.Router();
+const User = require('../models/User');
+const jwt = require('jsonwebtoken');
+
+// Register
+router.post('/register', async (req, res) => {
+  try {
+    const { firstName, lastName, email, password, phoneNumber, dateOfBirth, address } = req.body;
+    const userExists = await User.findOne({ email });
+    if (userExists) return res.status(400).json({ message: 'User already exists' });
+    const user = await User.create({ firstName, lastName, email, password, phoneNumber, dateOfBirth, address });
+    res.status(201).json({ message: 'Account created successfully' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error creating account' });
+  }
+});
+
+// Login
+router.post('/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await User.findOne({ email });
+    if (!user || !(await user.matchPassword(password))) {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+    const token = jwt.sign({ id: user._id }, 'your_jwt_secret', { expiresIn: '1d' });
+    res.json({ token, firstName: user.firstName, email: user.email });
+  } catch (error) {
+    res.status(500).json({ message: 'Error signing in' });
+  }
+});
+
+module.exports = router;
+
+import React, { useState } from 'react';
+import axios from 'axios';
+
+export default function Register() {
+  const [form, setForm] = useState({
+    firstName: '', lastName: '', email: '', password: '',
+    confirmPassword: '', phoneNumber: '', dateOfBirth: '', address: ''
+  });
+  const [message, setMessage] = useState('');
+
+  const handleChange = e => setForm({ ...form, [e.target.name]: e.target.value });
+
+  const handleSubmit = async e => {
+    e.preventDefault();
+    if (form.password !== form.confirmPassword) {
+      setMessage('Passwords do not match');
+      return;
+    }
+    try {
+      await axios.post('/api/auth/register', form);
+      setMessage('Account created! Please login.');
+    } catch (err) {
+      setMessage(err.response?.data?.message || 'Error registering');
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      {/* Input fields for each item */}
+      <input name="firstName" placeholder="First Name" onChange={handleChange} required />
+      <input name="lastName" placeholder="Last Name" onChange={handleChange} required />
+      <input name="email" type="email" placeholder="Email" onChange={handleChange} required />
+      <input name="password" type="password" placeholder="Password" onChange={handleChange} required />
+      <input name="confirmPassword" type="password" placeholder="Confirm Password" onChange={handleChange} required />
+      <input name="phoneNumber" placeholder="Phone Number" onChange={handleChange} required />
+      <input name="dateOfBirth" type="date" onChange={handleChange} required />
+      <input name="address" placeholder="Address" onChange={handleChange} required />
+      <button type="submit">Register</button>
+      <div>{message}</div>
+    </form>
+  );
+}
